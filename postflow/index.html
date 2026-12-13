@@ -5,9 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Postflow – Social Media Hub</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><defs><linearGradient id='g' x1='0' y1='0' x2='1' y2='1'><stop offset='0' stop-color='%237c5cff'/><stop offset='.55' stop-color='%23ff4fa3'/><stop offset='1' stop-color='%23ffb547'/></linearGradient></defs><rect width='32' height='32' rx='9' fill='url(%23g)'/><path d='M11 22V10h6a4 4 0 010 8h-6' fill='none' stroke='white' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/></svg>" />
-  <link rel="stylesheet" href="/styles.css" />
+  <link rel="stylesheet" href="styles.css" />
 </head>
-<body>
+<body class="locked">
   <div class="bg-glow" aria-hidden="true"></div>
   <aside class="sidebar">
     <a class="brand" href="#/">
@@ -40,8 +40,9 @@
       <p>… und auf allen Kanälen veröffentlichen</p>
     </div>
   </div>
+  <div class="login" id="login" hidden></div>
   <div class="toasts" id="toasts"></div>
   <div class="popover" id="popover" hidden></div>
-  <script src="/app.js" type="module"></script>
+  <script src="app.js" type="module"></script>
 </body>
 </html>

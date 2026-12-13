@@ -603,3 +603,23 @@ code, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monosp
   .view { padding: 8px 16px 110px; }
   .grid-4 { grid-template-columns: 1fr 1fr; }
 }
+
+/* ---------- Anmeldung ---------- */
+body.locked .sidebar, body.locked .main { visibility: hidden; }
+.login[hidden] { display: none; }
+.login { position: fixed; inset: 0; z-index: 150; display: grid; place-items: center; padding: 20px; overflow-y: auto; }
+.login-card {
+  width: 100%; max-width: 400px; padding: 34px 32px 28px; border-radius: 26px; text-align: center; border: 1px solid var(--border-strong);
+  background: color-mix(in srgb, var(--surface-solid) 82%, transparent); backdrop-filter: blur(24px); box-shadow: 0 30px 80px -24px rgba(0, 0, 0, .6);
+  animation: fadeUp .4s var(--ease);
+}
+.login-card h2 { margin: 0 0 6px; font-size: 22px; letter-spacing: -.02em; }
+.login-card p { margin: 0 0 20px; font-size: 14px; }
+.login-card .input { height: 50px; margin-bottom: 12px; font-size: 15px; text-align: center; }
+.login-card .code-input { font-size: 28px; letter-spacing: .5em; font-weight: 700; padding-left: calc(14px + .5em); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+.login-ico { width: 56px; height: 56px; margin: 0 auto 16px; border-radius: 18px; display: grid; place-items: center; background: var(--grad); color: white; box-shadow: 0 12px 30px -10px rgba(255, 79, 163, .7); }
+.login-ico.warn { background: var(--warn); box-shadow: none; }
+.login-ico svg { width: 26px; height: 26px; }
+.login-error { color: var(--err); font-size: 13.5px; font-weight: 600; min-height: 20px; margin-top: 12px; }
+.shake { animation: shake .4s; }
+@keyframes shake { 20%, 60% { transform: translateX(-8px); } 40%, 80% { transform: translateX(8px); } }

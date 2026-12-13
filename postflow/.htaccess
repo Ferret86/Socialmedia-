@@ -1,0 +1,13 @@
+Options -Indexes
+DirectoryIndex index.html
+
+# config.php nie direkt ausliefern (sie gibt ohnehin nichts aus – doppelt hält besser)
+<Files "config.php">
+  <IfModule mod_authz_core.c>
+    Require all denied
+  </IfModule>
+  <IfModule !mod_authz_core.c>
+    Order allow,deny
+    Deny from all
+  </IfModule>
+</Files>

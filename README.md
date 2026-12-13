@@ -1,78 +1,65 @@
-# ✦ Postflow – alle Social-Media-Kanäle an einem Ort
+# ✦ Postflow: alle Social-Media-Kanäle an einem Ort
 
-Postflow ist dein persönlicher Social-Media-Hub, der lokal auf deinem Rechner läuft:
+Postflow ist eine Webseite für deinen eigenen Webspace:
 
-- **Ein Video, alle Kanäle**: Video ins Fenster ziehen, Beschreibung schreiben und mit einem Klick auf **TikTok, Instagram Reels, YouTube Shorts und Discord** veröffentlichen.
-- **Mehrere Accounts pro Plattform**: Oben rechts wechselst du mit einem Klick den aktiven Account (z. B. zwischen zwei TikTok- oder Instagram-Profilen). Im Composer kannst du auch an mehrere Accounts gleichzeitig posten.
-- **Live-Vorschau** im Handy-Rahmen, so wie das Video auf TikTok, Instagram, YouTube oder Discord aussehen wird.
-- **Eigener Text pro Plattform** (optional), Zeichenzähler, Hashtag-Vorschläge und ein automatischer **Check** (Format 9:16, Länge, Dateigröße, Hashtag-Limits).
-- **Kommentar-Posteingang**: Kommentare von YouTube, Instagram und Discord gesammelt an einer Stelle: filtern, durchsuchen, direkt antworten und als erledigt markieren.
-- **Dunkles und helles Design**, funktioniert auch auf dem Handy.
-- **Demo-Modus**: Ohne API-Schlüssel sofort ausprobieren. Demo-Accounts simulieren Veröffentlichung und Kommentare.
+- **Ein Video, alle Kanäle**: Video ins Fenster ziehen, Text schreiben und mit einem Klick auf **TikTok, Instagram Reels, YouTube Shorts und Discord** veröffentlichen.
+- **Mehrere Accounts pro Plattform**: Oben rechts wechselst du mit einem Klick zwischen Accounts, z. B. zwei TikTok- oder Instagram-Profilen. Du kannst auch an mehrere Accounts gleichzeitig posten.
+- **Kommentar-Posteingang**: Kommentare von YouTube, Instagram und Discord an einer Stelle. Du kannst sie filtern, direkt beantworten und als erledigt markieren.
+- **Live-Vorschau**, eigener Text pro Plattform und automatischer Check (9:16, Länge, Hashtags, Dateigröße).
+- **Geschützt**: Anmeldung mit Passwort und **Zwei-Faktor-Code per E-Mail**.
 
-## Schnellstart
+![Anmeldung](docs/login.png)
 
-Voraussetzung: [Node.js](https://nodejs.org) ab Version 20.
+## Installation auf deinem Webspace
 
-```bash
-npm install
-npm start
-```
+**Voraussetzungen:** PHP 8.1 oder neuer, ein SSL-Zertifikat (https) und ein FTP-Zugang. Das bietet praktisch jedes Hosting-Paket (Strato, IONOS, All-Inkl, Hostinger, Netcup …).
 
-Dann **http://localhost:3000** öffnen. Unter **Accounts → Demo-Account** kannst du sofort alles ausprobieren.
+1. **Hochladen**: Lade den kompletten Ordner **`postflow`** per FTP (z. B. mit FileZilla) auf deinen Webspace, etwa nach `/postflow`. Postflow ist dann unter `https://deine-domain.de/postflow` erreichbar.
+2. **Schreibrechte**: Setze die Ordner `data` und `uploads` per FTP auf Rechte **755**. Falls Postflow meldet, dass es nicht schreiben darf, nimm **775**.
+3. **Konfiguration**: Öffne `config.php` und trage mindestens ein:
+   - `password`: dein Anmelde-Passwort (mindestens 10 Zeichen)
+   - `twofa_email`: die E-Mail-Adresse für den Anmeldecode
+   - `smtp_host`, `smtp_user`, `smtp_password`: die Zugangsdaten deines E-Mail-Postfachs (stehen in der E-Mail-Verwaltung deines Hosters). Damit kommen die Codes zuverlässig an. Ohne SMTP versucht Postflow es mit PHPs `mail()`.
+4. **Öffnen und anmelden**: Unter **Einrichtung** zeigt Postflow einen Server-Check und die Anleitungen für jede Plattform.
 
-## Echte Accounts verbinden
+## Plattformen verbinden
 
-1. `.env.example` zu `.env` kopieren.
-2. Für jede Plattform eine Entwickler-App anlegen und die Schlüssel in die `.env` eintragen. Eine Schritt-für-Schritt-Anleitung samt Redirect-URI zum Kopieren findest du im Tool unter **Einrichtung**.
-3. Server neu starten, dann unter **Accounts** auf **Account verbinden** klicken.
+Für jede Plattform brauchst du eine (kostenlose) Entwickler-App. Deren Schlüssel kommen in die `config.php`. Die **Redirect-URIs** zum Eintragen zeigt dir Postflow unter **Einrichtung** an. Sie sehen so aus: `https://deine-domain.de/postflow/auth/youtube.php`.
 
 | Plattform | Was du brauchst | Veröffentlichen | Kommentare |
 |---|---|---|---|
 | **YouTube Shorts** | Google-Cloud-Projekt mit YouTube Data API v3 und OAuth-Client | ✅ | ✅ lesen und antworten |
 | **Instagram Reels** | Meta-App mit „Instagram API mit Instagram-Login“, Creator- oder Business-Account | ✅ | ✅ lesen und antworten |
 | **TikTok** | TikTok-Developer-App mit Login Kit und Content Posting API | ✅ direkt oder als Entwurf | ❌ von TikTok nicht freigegeben |
-| **Discord** | Webhook-URL des Kanals (kein Entwickler-Account nötig) | ✅ | ✅ mit optionalem Bot-Token |
+| **Discord** | Nur die Webhook-URL des Kanals | ✅ | ✅ mit optionalem Bot-Token |
 
-### HTTPS für Instagram & TikTok
-
-Meta und TikTok akzeptieren nur HTTPS-Adressen als Redirect. Am einfachsten geht das mit einem kostenlosen Tunnel:
-
-```bash
-cloudflared tunnel --url http://localhost:3000
-```
-
-Die angezeigte `https://…trycloudflare.com`-Adresse in der `.env` als `BASE_URL` eintragen und die Redirect-URIs entsprechend in den Developer-Konsolen hinterlegen. (Feste Adresse: benannter Cloudflare-Tunnel oder ngrok mit eigener Domain.)
+![Einrichtung](docs/einrichtung.png)
 
 ### Gut zu wissen
 
-- **Mehrere Accounts**: Einfach mehrmals auf „Account verbinden“ klicken. Postflow erzwingt bei Google, Instagram und TikTok jedes Mal die Kontoauswahl bzw. eine neue Anmeldung.
-- **TikTok-Prüfung**: Solange deine TikTok-App nicht von TikTok geprüft („audited“) ist, erscheinen Direkt-Posts nur privat („Nur ich“). Mit dem Modus **Als Entwurf** landet das Video in deiner TikTok-Inbox und du veröffentlichst es mit Sound und Effekten in der App.
-- **YouTube**: Videos im Hochformat bis 3 Minuten werden automatisch zu Shorts. `#Shorts` wird an den Titel angehängt. Ungeprüfte Google-Projekte veröffentlichen zunächst nur privat.
-- **Instagram**: Reels müssen 3 Sekunden bis 15 Minuten lang sein. Erlaubt sind maximal 30 Hashtags.
-- **Discord**: Webhooks erlauben ohne Server-Boost Dateien bis 10 MB.
+- **Mehrere Accounts**: Einfach mehrmals auf „Account verbinden“ klicken. Postflow lässt dich bei Google, Instagram und TikTok jedes Mal neu wählen bzw. dich neu anmelden.
+- **TikTok-Prüfung**: Solange TikTok deine App nicht geprüft hat, erscheinen Direkt-Posts nur privat („Nur ich“). Mit **Als Entwurf** landet das Video in deiner TikTok-Inbox.
+- **YouTube**: Videos im Hochformat bis 3 Minuten werden zu Shorts. Ungeprüfte Google-Projekte veröffentlichen zunächst nur privat.
+- **Große Videos** werden in Stücken hochgeladen. Die Upload-Grenze deines Hosters spielt also keine Rolle. Nach erfolgreicher Veröffentlichung wird das Video vom Webspace gelöscht.
+- **Lange Uploads**: Manche günstige Hoster brechen PHP-Skripte nach einigen Minuten ab. Postflow meldet das dann als Fehler, und du kannst es mit „Erneut“ nochmal versuchen. Kurze Clips sind kein Problem.
 
-## Datenschutz & Sicherheit
+![Veröffentlichen](docs/veroeffentlichen.png)
 
-- Alles läuft lokal. Zugangstokens liegen in `data/db.json`, hochgeladene Videos in `uploads/`. Beide Ordner stehen in `.gitignore`.
-- Der Server lauscht standardmäßig nur auf `127.0.0.1`. Teile ihn nicht ungeschützt im Netz: Er hat keine eigene Anmeldung.
+## Sicherheit
+
+- Ohne Anmeldung ist nichts erreichbar. Nach 8 Fehlversuchen wird die IP-Adresse 15 Minuten gesperrt.
+- Der E-Mail-Code ist 10 Minuten gültig, gilt nur für die Sitzung, die ihn angefordert hat, und erlaubt maximal 5 Versuche. Eine Anmeldung bleibt auf dem Gerät 30 Tage gültig.
+- Zugangstokens liegen in `data/db.php`. Diese Datei ist doppelt geschützt: per `.htaccess` und dadurch, dass sie als PHP-Datei beim direkten Aufruf nichts ausgibt (funktioniert auch auf nginx-Servern).
+- Änderst du das Passwort in der `config.php`, werden alle bestehenden Anmeldungen ungültig.
 
 ## Aufbau
 
 ```
-server/
-  index.js            Express-Server: Accounts, OAuth, Upload, Veröffentlichen, Kommentare
-  platforms/          Eine Datei pro Plattform (youtube, instagram, tiktok, discord, demo)
-public/
-  index.html          Oberfläche (Single-Page-App, ohne Build-Schritt)
-  styles.css          Design-System (Dark/Light)
-  app.js              Composer, Posteingang, Accounts, Einrichtung
+postflow/
+  index.html, app.js, styles.css   Oberfläche
+  api.php                          Schnittstelle (Login, Upload, Veröffentlichen, Kommentare)
+  auth/<plattform>.php             Verbindung mit TikTok / Instagram / YouTube (OAuth)
+  config.php                       deine Einstellungen
+  lib/                             Server-Logik, eine Datei pro Plattform
+  data/, uploads/                  Daten & temporäre Videos (geschützt)
 ```
-
-Neue Plattformen (z. B. Facebook, X, LinkedIn, Threads) lassen sich als weitere Datei in `server/platforms/` mit denselben Funktionen (`authUrl`, `handleCallback`, `publish`, `fetchComments`, `reply`) ergänzen.
-
-## Screenshots
-
-![Composer](docs/postflow-composer.png)
-![Kommentare](docs/postflow-kommentare.png)
-![Accounts](docs/postflow-accounts.png)

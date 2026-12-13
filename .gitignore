@@ -1,4 +1,6 @@
-node_modules/
-data/
-uploads/
-.env
+postflow/data/*
+!postflow/data/.htaccess
+!postflow/data/index.html
+postflow/uploads/*
+!postflow/uploads/.htaccess
+!postflow/uploads/index.html

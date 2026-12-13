@@ -46,6 +46,9 @@ const I = {
   trend: ico('<path d="m22 7-8.5 8.5-5-5L2 17"/><path d="M16 7h6v6"/>'),
   link: ico('<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>'),
   undo: ico('<path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13"/>'),
+  logout: ico('<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/>'),
+  lock: ico('<rect width="18" height="11" x="3" y="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>'),
+  mail: ico('<rect width="20" height="16" x="2" y="4" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/>'),
   key: ico('<circle cx="7.5" cy="15.5" r="5.5"/><path d="m21 2-9.6 9.6"/><path d="m15.5 7.5 3 3L22 7l-3-3"/>'),
 };
 
@@ -97,14 +100,20 @@ function avatar(name, img, platform, size = '') {
 }
 const accAvatar = (a, size = '', logo = true) => avatar(a.name, a.avatar, logo ? a.platform : null, size);
 
-async function api(path, opts = {}) {
-  const isJson = opts.body && !(opts.body instanceof FormData);
-  const res = await fetch(path, {
-    ...opts,
-    headers: isJson ? { 'Content-Type': 'application/json' } : {},
-    body: isJson ? JSON.stringify(opts.body) : opts.body,
+/** Ruft api.php auf. action z. B. 'state' oder 'post&id=…' */
+async function api(action, opts = {}) {
+  const raw = opts.raw !== undefined;
+  const res = await fetch(`api.php?action=${action}`, {
+    method: opts.method || (opts.body || raw ? 'POST' : 'GET'),
+    credentials: 'same-origin',
+    headers: { 'X-Postflow': '1', ...(raw ? { 'Content-Type': 'application/octet-stream' } : opts.body ? { 'Content-Type': 'application/json' } : {}) },
+    body: raw ? opts.raw : opts.body ? JSON.stringify(opts.body) : undefined,
   });
-  const data = await res.json().catch(() => ({}));
+  const data = await res.json().catch(() => ({ error: `Serverfehler ${res.status} – PHP-Fehlerlog prüfen` }));
+  if (res.status === 401 && !opts.noAuthRedirect) {
+    showLogin();
+    throw new Error('Bitte melde dich an.');
+  }
   if (!res.ok) throw new Error(data.error || `Fehler ${res.status}`);
   return data;
 }
@@ -138,8 +147,8 @@ const activeAcc = (p) => S.accounts.find((a) => a.id === S.active[p]) || account
 const accById = (id) => S.accounts.find((a) => a.id === id);
 
 async function loadState() {
-  const [st, pls] = await Promise.all([api('/api/state'), api('/api/platforms')]);
-  Object.assign(S, { accounts: st.accounts, active: st.active, posts: st.posts, baseUrl: st.baseUrl });
+  const [st, pls] = await Promise.all([api('state'), api('platforms')]);
+  Object.assign(S, { accounts: st.accounts, active: st.active, posts: st.posts, baseUrl: st.baseUrl, chunkSize: st.chunkSize });
   S.platforms = Object.fromEntries(pls.map((p) => [p.id, p]));
 }
 
@@ -147,7 +156,7 @@ async function loadComments(force = false) {
   if (S.commentsLoading) return;
   S.commentsLoading = true;
   try {
-    S.comments = await api(`/api/comments${force ? '?refresh=1' : ''}`);
+    S.comments = await api(`comments${force ? '&refresh=1' : ''}`);
   } catch (e) {
     toast(e.message, 'err');
   } finally {
@@ -199,15 +208,15 @@ function renderNav() {
         `<a href="#/${k}" class="${r === k ? 'active' : ''}">${d.icon}<span>${d.label}</span>${k === 'inbox' && open ? `<span class="badge accent">${open}</span>` : ''}</a>`,
     )
     .join('');
-  const demoCount = S.accounts.filter((a) => a.demo).length;
   const configured = ORDER.filter((p) => S.platforms[p]?.configured && p !== 'discord').length;
   $('#sidebar-foot').innerHTML = `
     <div class="sidebar-card">
       <strong>${S.accounts.length} ${S.accounts.length === 1 ? 'Account' : 'Accounts'} verbunden</strong>
-      ${demoCount ? `${demoCount} davon im Demo-Modus.` : 'Bereit zum Posten.'}
+      ${S.accounts.length ? 'Bereit zum Posten.' : 'Verbinde deine Kanäle unter „Accounts“.'}
       ${configured < 3 ? ` <a href="#/setup" style="color:var(--text);text-decoration:underline">APIs einrichten</a>` : ''}
       <div class="platform-dots">${ORDER.map((p) => `<span style="opacity:${accountsOf(p).length ? 1 : 0.3}">${plogo(p, 'xs')}</span>`).join('')}</div>
-    </div>`;
+    </div>
+    <button class="btn btn-ghost btn-sm" data-logout style="justify-content:flex-start;color:var(--muted)">${I.logout} Abmelden</button>`;
 }
 
 // ---------- Account-Switcher (Topbar) ----------
@@ -251,7 +260,7 @@ function switchPopover(p, anchor) {
        .map(
          (a) => `<button class="pop-item" data-activate="${a.id}">
           ${accAvatar(a, 'sm', false)}
-          <span class="grow"><div style="font-weight:650" class="ellipsis">${esc(a.name)} ${a.demo ? '<span class="badge demo">Demo</span>' : ''}</div>
+          <span class="grow"><div style="font-weight:650" class="ellipsis">${esc(a.name)} </div>
           <div class="muted small ellipsis">${esc(a.handle || '')}</div></span>
           ${S.active[p] === a.id ? I.check.replace('<svg', '<svg class="check"') : ''}
         </button>`,
@@ -264,7 +273,7 @@ function switchPopover(p, anchor) {
 
 async function activate(id) {
   const a = accById(id);
-  const res = await api(`/api/accounts/${id}/activate`, { method: 'POST' });
+  const res = await api('activate', { body: { id } });
   S.active = res.active;
   closePopover();
   renderSwitcher();
@@ -338,7 +347,6 @@ function renderDashboard() {
       </div>
     </div>
   </div>`;
-  $$('video[data-thumb]').forEach((v) => v.addEventListener('loadeddata', () => (v.currentTime = Math.min(1, v.duration / 3))));
   if (!S.comments && S.accounts.length) loadComments();
 }
 function greeting() {
@@ -359,7 +367,7 @@ function tpill(t) {
 function postRow(p) {
   const okCount = p.targets.filter((t) => t.status === 'done').length;
   return `<div class="list-item">
-    <video class="post-thumb" src="${esc(p.media.url)}#t=0.5" preload="metadata" muted playsinline data-thumb></video>
+    ${p.thumb ? `<img class="post-thumb" src="${p.thumb}" alt="">` : `<span class="post-thumb" style="display:grid;place-items:center;color:var(--faint)">${I.film}</span>`}
     <div class="grow">
       <div class="row" style="gap:8px"><strong class="ellipsis">${esc((p.caption || p.media.originalName).split('\n')[0] || p.media.originalName)}</strong></div>
       <div class="muted small">${ago(p.createdAt)} · ${okCount}/${p.targets.length} erfolgreich</div>
@@ -506,7 +514,7 @@ function targetGroup(p) {
         .map(
           (a) => `<div class="target-acc ${c.targets.has(a.id) ? 'on' : ''}" data-target="${a.id}" style="--pc:${PL[p].color}" role="checkbox" aria-checked="${c.targets.has(a.id)}" tabindex="0">
           ${accAvatar(a, 'sm', false)}
-          <div><div class="nm">${esc(a.name)} ${a.demo ? '<span class="badge demo">Demo</span>' : ''}</div><div class="hd">${esc(a.handle || '')}</div></div>
+          <div><div class="nm">${esc(a.name)} </div><div class="hd">${esc(a.handle || '')}</div></div>
           <span class="tick">${I.check}</span>
         </div>`,
         )
@@ -584,9 +592,7 @@ function computeChecks() {
     add('err', 'Instagram: Maximal 30 Hashtags erlaubt.');
   if (sel.includes('youtube') && !c.youtube.title.trim() && !c.caption.trim() && c.file)
     add('warn', 'YouTube: Kein Titel – es wird der Dateiname verwendet.');
-  const demos = [...c.targets].map(accById).filter((a) => a?.demo);
-  if (demos.length) add('info', `${demos.length} Demo-${demos.length === 1 ? 'Account wird' : 'Accounts werden'} nur simuliert – nichts wird wirklich gepostet.`);
-  if (sel.includes('tiktok') && c.tiktok.mode === 'direct' && [...c.targets].some((id) => accById(id)?.platform === 'tiktok' && !accById(id).demo))
+  if (sel.includes('tiktok') && c.tiktok.mode === 'direct' && [...c.targets].some((id) => accById(id)?.platform === 'tiktok'))
     add('info', 'TikTok: Solange deine App nicht von TikTok geprüft ist, erscheinen Direkt-Posts nur privat („Nur ich“).');
   if (!out.some((x) => x.level === 'err' || x.level === 'warn') && c.media) add('ok', 'Alles bereit zum Veröffentlichen!');
   return out;
@@ -670,42 +676,66 @@ function handleFile(file) {
   v.preload = 'metadata';
   v.onloadedmetadata = () => {
     cc.meta = { duration: v.duration, width: v.videoWidth, height: v.videoHeight };
+    v.currentTime = Math.min(1, v.duration / 3);
     if (route().name === 'compose') renderCompose();
   };
+  // Vorschaubild für die Übersicht erzeugen
+  v.onseeked = () => {
+    try {
+      const w = 180, h = Math.round((w * v.videoHeight) / v.videoWidth) || 320;
+      const cv = Object.assign(document.createElement('canvas'), { width: w, height: h });
+      cv.getContext('2d').drawImage(v, 0, 0, w, h);
+      cc.thumb = cv.toDataURL('image/jpeg', 0.7);
+    } catch {}
+  };
+  v.muted = true;
   v.src = cc.localUrl;
 
-  const fd = new FormData();
-  fd.append('video', file);
-  const xhr = new XMLHttpRequest();
-  cc.uploadXhr = xhr;
-  xhr.open('POST', '/api/upload');
-  xhr.upload.onprogress = (e) => {
-    if (!e.lengthComputable) return;
-    cc.uploadPct = Math.round((e.loaded / e.total) * 100);
-    const bar = $('.upload-bar i');
-    if (bar) bar.style.width = `${cc.uploadPct}%`;
-    const b = $('#upload-badge');
-    if (b) b.textContent = `Lädt … ${cc.uploadPct}%`;
-  };
-  xhr.onload = () => {
-    cc.uploading = false;
-    try {
-      const res = JSON.parse(xhr.responseText);
-      if (xhr.status >= 400) throw new Error(res.error);
-      cc.media = res;
-    } catch (e) {
-      toast(e.message || 'Upload fehlgeschlagen', 'err');
-    }
-    if (route().name === 'compose' && S.compose === cc) renderCompose();
-  };
-  xhr.onerror = () => {
-    cc.uploading = false;
-    toast('Upload fehlgeschlagen – läuft der Server noch?', 'err');
-    if (route().name === 'compose') renderCompose();
-  };
-  xhr.send(fd);
+  uploadChunked(cc, file);
   if (route().name !== 'compose') location.hash = '#/compose';
   else renderCompose();
+}
+
+async function uploadChunked(cc, file) {
+  const ctrl = { aborted: false };
+  cc.uploadXhr = { abort: () => (ctrl.aborted = true) };
+  const setPct = (pct) => {
+    cc.uploadPct = pct;
+    const bar = $('.upload-bar i');
+    if (bar) bar.style.width = `${pct}%`;
+    const b = $('#upload-badge');
+    if (b) b.textContent = `Lädt … ${pct}%`;
+  };
+  try {
+    const init = await api('upload_init', { body: { name: file.name, size: file.size, mime: file.type } });
+    const chunk = init.chunkSize;
+    for (let offset = 0; offset < file.size; ) {
+      if (ctrl.aborted) return;
+      const part = file.slice(offset, offset + chunk);
+      let tries = 0;
+      for (;;) {
+        try {
+          const r = await api(`upload_chunk&id=${init.id}&offset=${offset}`, { raw: part });
+          offset = r.received;
+          break;
+        } catch (e) {
+          if (++tries >= 4 || /anmelden/.test(e.message)) throw e;
+          await new Promise((r) => setTimeout(r, 1500 * tries));
+        }
+      }
+      setPct(Math.round((offset / file.size) * 100));
+    }
+    cc.media = await api('upload_finish', { body: { id: init.id } });
+  } catch (e) {
+    if (!ctrl.aborted) toast(`Upload fehlgeschlagen: ${e.message}`, 'err');
+  }
+  cc.uploading = false;
+  if (!ctrl.aborted && route().name === 'compose' && S.compose === cc) renderCompose();
+}
+
+function runTarget(postId, index) {
+  // Diese Anfrage läuft, bis das Video hochgeladen ist; der Fortschritt kommt über pollJob.
+  api('run_target', { body: { postId, index } }).catch(() => {});
 }
 
 async function publish() {
@@ -715,9 +745,9 @@ async function publish() {
   btn.innerHTML = '<span class="spinner"></span> Startet …';
   const custom = Object.fromEntries(ORDER.filter((p) => c.custom[p] && c.captions[p]?.trim()).map((p) => [p, c.captions[p]]));
   try {
-    const post = await api('/api/publish', {
-      method: 'POST',
+    const post = await api('publish', {
       body: {
+        thumb: c.thumb,
         media: c.media,
         caption: c.caption,
         captions: custom,
@@ -731,6 +761,7 @@ async function publish() {
     c.job = post;
     S.posts.unshift(post);
     renderJob();
+    post.targets.forEach((_, i) => runTarget(post.id, i));
     pollJob(post.id);
   } catch (e) {
     toast(e.message, 'err');
@@ -740,10 +771,12 @@ async function publish() {
 
 async function pollJob(id) {
   const c = C();
+  if (c.polling === id) return;
+  c.polling = id;
   while (c.job && c.job.id === id) {
-    await new Promise((r) => setTimeout(r, 700));
+    await new Promise((r) => setTimeout(r, 1200));
     try {
-      const post = await api(`/api/posts/${id}`);
+      const post = await api(`post&id=${id}`);
       c.job = post;
       const i = S.posts.findIndex((p) => p.id === id);
       if (i >= 0) S.posts[i] = post;
@@ -757,6 +790,7 @@ async function pollJob(id) {
       break;
     }
   }
+  c.polling = null;
 }
 
 function renderJob() {
@@ -768,15 +802,16 @@ function renderJob() {
   const allOk = finished && ok === total;
   const items = job.targets
     .map(
-      (t) => `<div class="progress-item ${t.status}">
+      (t, idx) => `<div class="progress-item ${t.status}">
       ${plogo(t.platform, 'lg')}
       <div class="grow">
-        <div class="row" style="justify-content:space-between"><strong class="ellipsis">${esc(t.accountName)} ${t.demo ? '<span class="badge demo">Demo</span>' : ''}</strong>
+        <div class="row" style="justify-content:space-between"><strong class="ellipsis">${esc(t.accountName)} </strong>
           <span class="muted small">${t.status === 'done' ? 'Fertig' : t.status === 'error' ? 'Fehler' : `${t.progress || 0} %`}</span></div>
         <div class="bar"><i style="width:${t.status === 'error' ? 100 : t.progress || 0}%"></i></div>
         <div class="msg">${esc(t.message || '')}</div>
       </div>
       ${t.url ? `<a class="btn btn-sm" href="${esc(t.url)}" target="_blank" rel="noopener">${I.external} Ansehen</a>` : ''}
+      ${t.status === 'error' && finished ? `<button class="btn btn-sm" data-retry="${idx}">${I.refresh} Erneut</button>` : ''}
     </div>`,
     )
     .join('');
@@ -898,7 +933,7 @@ function commentCard(c) {
       <div class="comment-head">
         <strong>${esc(c.author)}</strong>
         <span class="sep">·</span><span class="muted">${ago(c.publishedAt)}</span>
-        ${acc ? `<span class="badge" title="Eingegangen bei">${esc(acc.name)}${acc.demo ? ' · Demo' : ''}</span>` : ''}
+        ${acc ? `<span class="badge" title="Eingegangen bei">${esc(acc.name)}</span>` : ''}
         ${c.likeCount ? `<span class="likes">${I.heart}${nf.format(c.likeCount)}</span>` : ''}
       </div>
       <div class="comment-text">${esc(c.text)}</div>
@@ -937,7 +972,7 @@ async function sendReply(card) {
   btn.disabled = true;
   btn.innerHTML = '<span class="spinner"></span>';
   try {
-    const res = await api('/api/comments/reply', { method: 'POST', body: { accountId: c.accountId, commentId: c.commentId, text } });
+    const res = await api('reply', { body: { accountId: c.accountId, commentId: c.commentId, text } });
     c.replies = [...(c.replies || []), res.reply];
     c.done = true;
     S.replyOpen.delete(id);
@@ -974,18 +1009,16 @@ function platformCard(p) {
       ? `<span class="badge ok">Webhooks</span>`
       : info.configured
         ? `<span class="badge ok"><span class="dot ok"></span>API verbunden</span>`
-        : `<span class="badge warn">Nur Demo – API nicht eingerichtet</span>`;
+        : `<span class="badge warn">Noch nicht eingerichtet</span>`;
   const connect =
     p === 'discord'
       ? `<form class="webhook-form" data-webhook-form>
           <input class="input" name="url" placeholder="https://discord.com/api/webhooks/…" required>
           <input class="input" name="label" placeholder="Name (optional)" style="flex:0 1 160px;min-width:120px">
           <button class="btn btn-primary">${I.link} Verbinden</button>
-          <button type="button" class="btn btn-ghost" data-add-demo="discord">${I.sparkles} Demo</button>
         </form>`
       : `<div class="connect-row">
-          ${info.configured ? `<a class="btn btn-primary" href="/auth/${p}/start">${I.plus} ${list.some((a) => !a.demo) ? 'Weiteren Account verbinden' : 'Account verbinden'}</a>` : `<a class="btn btn-primary" href="#/setup">${I.key} API einrichten</a>`}
-          <button class="btn btn-ghost" data-add-demo="${p}">${I.sparkles} Demo-Account</button>
+          ${info.configured ? `<a class="btn btn-primary" href="auth/${p}.php">${I.plus} ${list.length ? 'Weiteren Account verbinden' : 'Account verbinden'}</a>` : `<a class="btn btn-primary" href="#/setup">${I.key} API einrichten</a>`}
         </div>`;
   const tip = {
     tiktok: 'Mehrere TikTok-Accounts: einfach nacheinander verbinden. TikTok fragt bei jeder Verbindung neu, welcher Account freigegeben wird. Bist du im Browser schon eingeloggt, wechsle dort vorher den Account.',
@@ -1002,8 +1035,8 @@ function platformCard(p) {
               const isActive = S.active[p] === a.id;
               return `<div class="acc-row ${isActive ? 'active' : ''}" style="--pc:${PL[p].color}">
                 ${accAvatar(a, '', false)}
-                <div class="grow"><div class="nm ellipsis">${esc(a.name)} ${a.demo ? '<span class="badge demo">Demo</span>' : ''} ${isActive ? '<span class="badge ok">Aktiv</span>' : ''}</div>
-                <div class="muted small ellipsis">${esc(a.handle || '')}${a.followers ? ` · ${nf.format(a.followers)} ${p === 'youtube' ? 'Abonnenten' : p === 'discord' ? 'Mitglieder' : 'Follower'}` : ''}</div></div>
+                <div class="grow"><div class="nm ellipsis">${esc(a.name)}  ${isActive ? '<span class="badge ok">Aktiv</span>' : ''}</div>
+                <div class="muted small ellipsis">${esc(a.handle || '')}${a.followers ? ` · ${nf.format(a.followers)} ${p === 'youtube' ? 'Abonnenten' : 'Follower'}` : ''}</div></div>
                 <div class="acc-actions">
                   ${isActive ? '' : `<button class="btn btn-sm" data-activate="${a.id}">${I.swap} Wechseln</button>`}
                   <button class="icon-btn btn-danger" style="width:32px;height:32px;border-radius:10px" data-remove-account="${a.id}" title="Trennen">${I.trash}</button>
@@ -1025,24 +1058,39 @@ function renderSetup() {
     toast(err, 'err');
     history.replaceState(null, '', '#/setup');
   }
-  const https = S.baseUrl.startsWith('https://');
   $('#view').innerHTML = `<div class="stack">
-    <div class="card">
-      <div class="card-head"><h3>So verbindest du echte Accounts</h3></div>
-      <ol class="setup-steps">
-        <li><span>Kopiere <code>.env.example</code> zu <code>.env</code> im Projektordner.</span></li>
-        <li><span>Lege bei jeder Plattform eine Entwickler-App an (Anleitung unten) und trage die Schlüssel in die <code>.env</code> ein.</span></li>
-        <li><span>Trage die angezeigte Redirect-URI in der jeweiligen Developer-Konsole ein und starte den Server neu (<code>npm start</code>).</span></li>
-        <li><span>Unter <a href="#/accounts" style="text-decoration:underline">Accounts</a> auf „Account verbinden“ klicken – fertig.</span></li>
-      </ol>
-      <div class="info-box" style="margin-top:16px">${https ? I.checkCircle : I.alert}<span>Aktuelle Adresse: <code>${esc(S.baseUrl)}</code>. ${
-        https
-          ? 'HTTPS ist aktiv – ideal für Instagram und TikTok.'
-          : 'Instagram und TikTok akzeptieren nur HTTPS-Redirects. Nutze z. B. einen Cloudflare-Tunnel (<code>cloudflared tunnel --url http://localhost:3000</code>) und setze <code>BASE_URL</code> in der <code>.env</code> auf die https-Adresse. YouTube funktioniert auch mit localhost.'
-      }</span></div>
+    <div class="grid grid-2">
+      <div class="card">
+        <div class="card-head"><h3>So verbindest du deine Kanäle</h3></div>
+        <ol class="setup-steps">
+          <li><span>Lege bei jeder Plattform eine Entwickler-App an (Anleitung unten).</span></li>
+          <li><span>Trage die Schlüssel per FTP in die Datei <code>config.php</code> ein.</span></li>
+          <li><span>Hinterlege die angezeigte Redirect-URI in der jeweiligen Developer-Konsole.</span></li>
+          <li><span>Unter <a href="#/accounts" style="text-decoration:underline">Accounts</a> auf „Account verbinden“ klicken – fertig.</span></li>
+        </ol>
+        <div class="info-box" style="margin-top:16px">${I.info}<span>Adresse dieser Installation: <code>${esc(S.baseUrl)}</code>. Stimmt sie nicht (z. B. hinter einem Proxy), trage sie in der <code>config.php</code> unter <code>base_url</code> ein.</span></div>
+      </div>
+      <div class="card">
+        <div class="card-head"><h3>Server-Check</h3><button class="btn btn-sm btn-ghost" data-recheck>${I.refresh}</button></div>
+        <div class="checks" id="system-checks"><div class="skeleton" style="height:120px"></div></div>
+      </div>
     </div>
     <div class="grid grid-2">${ORDER.map(setupCard).join('')}</div>
   </div>`;
+  loadSystemChecks();
+}
+
+async function loadSystemChecks() {
+  try {
+    const list = await api('system');
+    const el = $('#system-checks');
+    if (el)
+      el.innerHTML = list
+        .map((c) => `<div class="check-item ${c.ok ? 'ok' : 'warn'}">${c.ok ? I.checkCircle : I.alert}<span><strong>${esc(c.label)}</strong>${c.ok ? '' : `<br><span class="muted">${esc(c.hint)}</span>`}</span></div>`)
+        .join('');
+  } catch (e) {
+    toast(e.message, 'err');
+  }
 }
 
 function setupCard(p) {
@@ -1050,7 +1098,7 @@ function setupCard(p) {
   if (!info) return '';
   return `<div class="card platform-card" id="setup-${p}">
     <div class="platform-card-head">${plogo(p, 'lg')}<div class="grow"><h3>${esc(info.name)}</h3>
-      <div class="env-list" style="margin-top:4px">${info.envStatus.map((e) => `<span class="badge ${e.set ? 'ok' : ''}"><code>${esc(e.key)}</code>${e.set ? I.check : ''}</span>`).join('')}</div></div>
+      <div class="env-list" style="margin-top:4px">${info.configStatus.map((e) => `<span class="badge ${e.set ? 'ok' : ''}"><code>${esc(e.key)}</code>${e.set ? I.check : info.optionalKeys ? ' (optional)' : ''}</span>`).join('')}</div></div>
       ${p === 'discord' ? '<span class="badge ok">Sofort nutzbar</span>' : info.configured ? '<span class="badge ok"><span class="dot ok"></span>Eingerichtet</span>' : '<span class="badge warn">Offen</span>'}
     </div>
     <ol class="setup-steps">${info.steps.map((s) => `<li><span>${esc(s)}</span></li>`).join('')}</ol>
@@ -1063,7 +1111,7 @@ function setupCard(p) {
 
 // ================= Events =================
 document.addEventListener('click', async (e) => {
-  const t = e.target.closest('[data-switch],[data-activate],[data-target],[data-preview],[data-remove-video],[data-hashtag],[data-custom],[data-seg] button,#publish-btn,[data-new-post],[data-filter-platform],[data-filter-status],[data-refresh-comments],[data-toggle-reply],[data-toggle-done],[data-send-reply],[data-add-demo],[data-remove-account],[data-copy],#theme-toggle');
+  const t = e.target.closest('[data-switch],[data-activate],[data-target],[data-preview],[data-remove-video],[data-hashtag],[data-custom],[data-seg] button,#publish-btn,[data-new-post],[data-filter-platform],[data-filter-status],[data-refresh-comments],[data-toggle-reply],[data-toggle-done],[data-send-reply],[data-remove-account],[data-retry],[data-logout],[data-recheck],[data-copy],#theme-toggle');
   if (!t) {
     if (!e.target.closest('#popover')) closePopover();
     return;
@@ -1152,37 +1200,38 @@ document.addEventListener('click', async (e) => {
   if ('toggleDone' in d) {
     const cm = S.comments.comments.find((x) => x.id === card.dataset.comment);
     cm.done = !cm.done;
-    api('/api/comments/state', { method: 'POST', body: { id: cm.id, done: cm.done } }).catch((err) => toast(err.message, 'err'));
+    api('comment_state', { body: { id: cm.id, done: cm.done } }).catch((err) => toast(err.message, 'err'));
     renderNav();
     return renderInbox();
   }
 
   // Accounts
-  if (d.addDemo) {
-    try {
-      const a = await api('/api/accounts/demo', { method: 'POST', body: { platform: d.addDemo } });
-      await loadState();
-      S.comments = null;
-      if (S.compose && !S.compose.job) S.compose.targets.add(a.id);
-      toast(`Demo-Account „${a.name}“ hinzugefügt`);
-      renderSwitcher();
-      renderNav();
-      renderAccounts();
-    } catch (err) {
-      toast(err.message, 'err');
-    }
-    return;
-  }
   if (d.removeAccount) {
     const a = accById(d.removeAccount);
     if (!confirm(`${PL[a.platform].name}-Account „${a.name}“ wirklich trennen?`)) return;
-    await api(`/api/accounts/${a.id}`, { method: 'DELETE' });
+    await api('remove_account', { body: { id: a.id } });
     await loadState();
     S.comments = null;
     toast(`${a.name} getrennt`);
     renderSwitcher();
     renderNav();
     return renderAccounts();
+  }
+  if ('recheck' in d) return loadSystemChecks();
+  if ('logout' in d) {
+    await api('logout', { body: {} }).catch(() => {});
+    location.hash = '#/';
+    return showLogin();
+  }
+  if (d.retry !== undefined) {
+    const post = S.compose?.job;
+    if (!post) return;
+    const i = Number(d.retry);
+    post.targets[i] = { ...post.targets[i], status: 'pending', progress: 0, message: 'Neuer Versuch …' };
+    post.finishedAt = null;
+    renderJob();
+    runTarget(post.id, i);
+    return pollJob(post.id);
   }
   if (d.copy) {
     navigator.clipboard?.writeText(d.copy).then(() => toast('In die Zwischenablage kopiert'), () => toast('Kopieren nicht möglich', 'err'));
@@ -1244,7 +1293,7 @@ document.addEventListener('submit', async (e) => {
   const btn = $('button', f);
   btn.disabled = true;
   try {
-    const a = await api('/api/accounts/discord', { method: 'POST', body: { url: f.url.value, label: f.label.value } });
+    const a = await api('discord', { body: { url: f.url.value, label: f.label.value } });
     await loadState();
     S.comments = null;
     toast(`Discord: ${a.name} verbunden`);
@@ -1261,7 +1310,7 @@ document.addEventListener('submit', async (e) => {
 let dragDepth = 0;
 const hasFiles = (e) => [...(e.dataTransfer?.types || [])].includes('Files');
 window.addEventListener('dragenter', (e) => {
-  if (!hasFiles(e)) return;
+  if (!hasFiles(e) || document.body.classList.contains('locked')) return;
   e.preventDefault();
   dragDepth++;
   const dz = $('#dropzone');
@@ -1280,6 +1329,7 @@ window.addEventListener('dragover', (e) => hasFiles(e) && e.preventDefault());
 window.addEventListener('drop', (e) => {
   if (!hasFiles(e)) return;
   e.preventDefault();
+  if (document.body.classList.contains('locked')) return;
   dragDepth = 0;
   $('#drop-overlay').classList.remove('show');
   $('#dropzone')?.classList.remove('over');
@@ -1295,18 +1345,128 @@ function setTheme(t) {
   $('#theme-toggle').innerHTML = t === 'dark' ? I.sun : I.moon;
 }
 
+// ================= Anmeldung =================
+let booted = false;
+
+function showLogin(me = {}) {
+  document.body.classList.add('locked');
+  const step = me.step || 'password';
+  $('#login').innerHTML = `
+    <form class="login-card" id="login-form" autocomplete="on">
+      <div class="brand" style="justify-content:center;padding:0 0 18px">
+        <span class="brand-mark"><svg viewBox="0 0 32 32"><path d="M11 22V10h6a4 4 0 010 8h-6" fill="none" stroke="white" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+        <span class="brand-name">Postflow</span>
+      </div>
+      ${
+        me.setupError
+          ? `<div class="login-ico warn">${I.wrench}</div><h2>Fast geschafft</h2><p class="muted">${esc(me.setupError)}</p>
+             <button type="button" class="btn btn-lg" style="width:100%;margin-top:8px" onclick="location.reload()">${I.refresh} Erneut prüfen</button>`
+          : step === 'code'
+            ? `<div class="login-ico">${I.mail}</div>
+               <h2>Code eingeben</h2>
+               <p class="muted">Wir haben dir einen 6-stelligen Code an <strong style="color:var(--text)">${esc(me.emailHint || 'deine E-Mail-Adresse')}</strong> geschickt.</p>
+               <input class="input code-input" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="••••••" required autofocus>
+               <button class="btn btn-primary btn-lg" style="width:100%">${I.checkCircle} Anmelden</button>
+               <div class="row" style="justify-content:space-between;margin-top:12px">
+                 <button type="button" class="btn btn-ghost btn-sm" data-login-back>${I.undo} Zurück</button>
+                 <button type="button" class="btn btn-ghost btn-sm" data-resend>${I.refresh} Neuen Code senden</button>
+               </div>`
+            : `<div class="login-ico">${I.lock}</div>
+               <h2>Willkommen zurück</h2>
+               <p class="muted">Melde dich an, um deine Kanäle zu verwalten.</p>
+               <input type="text" name="username" value="postflow" autocomplete="username" hidden>
+               <input class="input" type="password" name="password" autocomplete="current-password" placeholder="Passwort" required autofocus>
+               <button class="btn btn-primary btn-lg" style="width:100%">${me.twofa ? `${I.mail} Weiter` : `${I.arrowRight} Anmelden`}</button>
+               ${me.twofa ? `<p class="muted small" style="margin:12px 0 0">Danach bekommst du einen Code per E-Mail.</p>` : ''}`
+      }
+      <div class="login-error" id="login-error"></div>
+    </form>`;
+  $('#login').hidden = false;
+  $('#login [autofocus]')?.focus();
+}
+
+$('#login').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const f = e.target;
+  const btn = $('.btn-primary', f);
+  const errEl = $('#login-error');
+  errEl.textContent = '';
+  btn.disabled = true;
+  const label = btn.innerHTML;
+  btn.innerHTML = '<span class="spinner"></span>';
+  try {
+    const me = f.code
+      ? await api('verify', { body: { code: f.code.value }, noAuthRedirect: true })
+      : await api('login', { body: { password: f.password.value }, noAuthRedirect: true });
+    if (me.loggedIn) return enterApp();
+    showLogin(me);
+    if (me.step === 'code') toast('Code wurde verschickt – schau in dein Postfach.');
+  } catch (err) {
+    errEl.textContent = err.message;
+    btn.disabled = false;
+    btn.innerHTML = label;
+    f.classList.remove('shake');
+    f.offsetWidth;
+    f.classList.add('shake');
+    if (/erneut an|abgelaufen/.test(err.message)) setTimeout(async () => showLogin(await api('me')), 1600);
+  }
+});
+
+$('#login').addEventListener('click', async (e) => {
+  if (e.target.closest('[data-resend]')) {
+    try {
+      await api('resend', { body: {}, noAuthRedirect: true });
+      toast('Neuer Code wurde verschickt.');
+    } catch (err) {
+      toast(err.message, 'err');
+    }
+  }
+  if (e.target.closest('[data-login-back]')) {
+    await api('logout', { body: {} }).catch(() => {});
+    showLogin(await api('me'));
+  }
+});
+$('#login').addEventListener('input', (e) => {
+  if (e.target.name === 'code') {
+    e.target.value = e.target.value.replace(/\D/g, '').slice(0, 6);
+    if (e.target.value.length === 6) e.target.form.requestSubmit();
+  }
+});
+
+async function enterApp() {
+  $('#login').hidden = true;
+  $('#login').innerHTML = '';
+  document.body.classList.remove('locked');
+  try {
+    await loadState();
+  } catch (e) {
+    if (document.body.classList.contains('locked')) return;
+    $('#view').innerHTML = `<div class="card">${empty(I.alert, 'Server-Fehler', esc(e.message))}</div>`;
+    return;
+  }
+  if (!booted) {
+    booted = true;
+    window.addEventListener('hashchange', navigate);
+  }
+  S.comments = null;
+  navigate();
+  if (S.accounts.length) loadComments();
+}
+
 // ---------- Start ----------
 (async function init() {
   setTheme(localStorage.getItem('postflow-theme') || (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark'));
   $('#new-post-btn').innerHTML = `${I.plus}<span>Neuer Post</span>`;
   $('#drop-icon').innerHTML = I.upload;
+  let me;
   try {
-    await loadState();
+    me = await api('me', { noAuthRedirect: true });
   } catch {
-    $('#view').innerHTML = `<div class="card">${empty(I.alert, 'Server nicht erreichbar', 'Starte Postflow mit „npm start“ und lade die Seite neu.')}</div>`;
+    document.body.classList.add('locked');
+    $('#login').hidden = false;
+    $('#login').innerHTML = `<div class="login-card"><div class="login-ico warn">${I.alert}</div><h2>Server nicht erreichbar</h2><p class="muted">api.php antwortet nicht. Läuft PHP 8.1 oder neuer auf deinem Webspace?</p></div>`;
     return;
   }
-  window.addEventListener('hashchange', navigate);
-  navigate();
-  if (S.accounts.length) loadComments();
+  if (me.loggedIn) enterApp();
+  else showLogin(me);
 })();
